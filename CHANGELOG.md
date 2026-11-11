@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0] — 2026-11-12
+
+### Added
+- **Voice** and **Custom voice** settings under Settings > Plugins > enhance-prompt. The first click, `/enhance` and the `enhance_prompt` tool rewrite in the chosen voice: `brief` (the original rewrite, still the default), `structured`, `concise`, `detailed`, `questions`, `verify`, or your own words. Stages 2 and 3 and the score are unchanged. This folds the voices from the separate Prompt Lab plugin into this one, as the catalog review asked.
+- Command palette entry **Enhance prompt: choose voice** opens the settings page.
+- Desktop tests (`node --test tests/desktop.test.mjs`) and voice tests, including one that fails if the Desktop and Python instructions drift apart. CI runs all of them.
+
+### Fixed
+- `/enhance` and the `enhance_prompt` tool timed out on reasoning models such as `tencent/hy4`, even for a short draft. Rewrites now run on an `enhance_prompt` auxiliary task with reasoning off by default and a 90 s timeout. The Desktop sparkle names the same task, so a new chat with no model of its own uses it too, and a chat the gateway no longer knows is retried without it.
+
+### Changed
+- Requires Hermes 0.23.0 or newer, for the plugin settings form and its change event.
+
 ## [0.7.0] — 2026-11-03
 
 ### Fixed

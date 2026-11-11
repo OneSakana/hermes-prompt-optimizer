@@ -31,4 +31,5 @@ jobs:
           yaml.safe_load(open('plugin.yaml').read())
           print('yaml ok')
           "
-      - run: python tests/test_prompts.py
+      - run: python tests/test_prompts.py && python tests/test_register.py && python tests/test_voices.py
+      - run: node --test tests/desktop.test.mjs

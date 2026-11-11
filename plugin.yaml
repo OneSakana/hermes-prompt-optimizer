@@ -1,13 +1,25 @@
 name: enhance-prompt
-version: "0.7.0"
-description: "Sparkle beside Send that rewrites the composer draft without sending it. Click again to deepen the brief. Also registers /enhance and the enhance_prompt tool."
+version: "0.8.0"
+description: "Sparkle beside Send that rewrites the composer draft without sending it, in a voice you pick under Settings > Plugins > enhance-prompt. Click again to deepen the brief. Also registers /enhance and the enhance_prompt tool."
 author: tuancookiez-hub
 homepage: https://github.com/tuancookiez-hub/hermes-enhance-prompt
 license: MIT
-requires_hermes: ">=0.21.5"
+requires_hermes: ">=0.23.0"
 provides_tools:
   - enhance_prompt
 provides_hooks: []
 provides_middleware: []
 requires_env: []
 capabilities: []
+config_schema:
+  voice:
+    type: str
+    choices: [brief, structured, concise, detailed, questions, verify, custom]
+    default: brief
+    label: Voice
+    description: "How the first click rewrites. brief: the original goal line and numbered brief. structured: Goal, Context, Steps, Constraints, Done when. concise: one short paragraph. detailed: a full brief with edge cases. questions: the request, then what the agent should ask you before starting. verify: the request, then the proof the agent must show when done. custom: uses Custom voice below. Later clicks still deepen into a task list and a phased plan."
+  custom_voice:
+    type: str
+    default: ""
+    label: Custom voice
+    description: "Used when Voice is custom. Describe how rewrites should sound, for example: Write like a product manager briefing an engineer, and end with what done looks like."

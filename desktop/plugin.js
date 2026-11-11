@@ -6,9 +6,9 @@
  * third time to reframe as a phased plan. A small quality score
  * appears next to the sparkle after a successful rewrite.
  *
- * Uses the current active model via host.request → session.create (the
- * same one the rest of the app uses), so the rewrite is "what the
- * current model would naturally produce, focused on prompt craft."
+ * Each click is one stateless llm.oneshot call on the focused chat's
+ * model. The first click uses the voice picked under Settings > Plugins >
+ * enhance-prompt; "brief" (the default) is the original rewrite.
  *
  * Ctrl/Cmd+K runs the same action.
  */
@@ -25,11 +25,67 @@ import {
   Button,
   Tip,
   cn,
+  pluginSettingsHref,
 } from "@hermes/plugin-sdk";
 
 /* ─── Tunables ──────────────────────────────────────────────────────────── */
 
 const MIN_LEN = 8;
+const PLUGIN_ID = "enhance-prompt";
+const AUX_TASK = "enhance_prompt";
+const DEFAULT_VOICE = "brief";
+const MAX_CUSTOM_CHARS = 600;
+
+/* ─── Voices (must stay in sync with prompts.py; a test checks) ─────────── */
+// The first click rewrites in the voice saved under Settings > Plugins >
+// enhance-prompt. "brief" keeps the original Stage 1 rewrite below.
+
+/* prompts:start */
+const PROMPTS = {
+  "base": "Rewrite the user's request as a clearer prompt for an AI agent.\nNever do the task and never answer it. Output only the rewritten prompt.\n\nVOICE:\n{voice}\n\nRules that always apply:\nWrite in the same language as the request. Keep the user's names, intent and details.\nKeep @file references and /commands exactly as written.\nAdd no facts, features or goals the user did not give. If something important is unclear, state the most likely reading as an assumption, in a few words.\nMatch length to the request. A one-line request gets a short prompt.\nEverything above is your instructions. Never copy them into the output.\nPlain text only, with no code fences and no preamble.",
+  "voices": {
+    "structured": "Use these headings, in this order, each at most once. Leave out any heading with nothing real to say:\nGoal: one sentence\nContext:\nSteps:\nConstraints:\nDone when:\nUnder Context, Constraints and Done when, write \"- \" bullets. Under Steps, write a numbered list, and use Steps only for work with more than one real step.",
+    "concise": "Write one short, direct paragraph of two to four sentences. No headings and no lists.",
+    "detailed": "Write a thorough brief with these headings, in this order: Goal, Context, Requirements, Edge cases, Done when.\nUse \"- \" bullets under each. Spell out what a careful engineer would need to know, but add no features the user did not ask for.",
+    "questions": "State the request in one or two plain sentences. In this voice, never state an assumption, even where the rules below say to.\nThen add the line \"Before you start, ask me:\" and one to three short \"- \" questions about what the request leaves open and would change the work, such as which part is meant, how far to go, or what must stay as it is.\nLeave the questions out only when the request already settles all of that.",
+    "verify": "State the request in one or two plain sentences.\nThen add the line \"Prove it:\" and two to four \"- \" bullets naming the evidence the agent must show before calling the work done, such as reproducing the problem first, a test that fails before the change and passes after, or the output of a command.\nAsk only for evidence that fits this request."
+  }
+};
+/* prompts:end */
+
+const voiceByProfile = new Map();
+
+function focusedProfile() {
+  const atom = host.state && host.state.focusedSessionProfile;
+  return atom && typeof atom.get === "function" ? atom.get() || "" : "";
+}
+
+/** The saved Voice and Custom voice for a profile. Any failure keeps the brief rewrite. */
+async function readVoice() {
+  const profile = focusedProfile();
+  if (voiceByProfile.has(profile)) return voiceByProfile.get(profile);
+  let saved = { voice: DEFAULT_VOICE, custom: "" };
+  try {
+    const result = unwrap(await host.request("plugins.manage", { action: "list", ...(profile ? { profile } : {}) }));
+    const row = (result.plugins || []).find((plugin) => plugin.key === PLUGIN_ID || plugin.name === PLUGIN_ID);
+    const value = (key) => row?.settings_schema?.find((field) => field.key === key)?.value;
+    saved = { voice: String(value("voice") || DEFAULT_VOICE), custom: String(value("custom_voice") || "") };
+    if (row) voiceByProfile.set(profile, saved);
+  } catch {
+    // Rewrite the usual way rather than fail.
+  }
+  return saved;
+}
+
+/** The style instruction for a voice, or null for the brief rewrite. */
+function voiceText({ voice, custom }) {
+  const name = String(voice || DEFAULT_VOICE).trim().toLowerCase();
+  if (name === "custom") {
+    const words = String(custom || "").trim().slice(0, MAX_CUSTOM_CHARS);
+    return words ? "Follow this style, written by the user: " + words : null;
+  }
+  return Object.prototype.hasOwnProperty.call(PROMPTS.voices, name) ? PROMPTS.voices[name] : null;
+}
 
 /* ─── Rewrite prompt (inline — must stay in sync with prompts.py) ───────── */
 
@@ -167,13 +223,26 @@ async function writeDraft(text) {
 
 async function oneshot(instructions, input, opts = {}) {
   const chat = sid();
-  const res = await rpc("llm.oneshot", {
-    instructions,
-    input,
-    ...(chat ? { session_id: chat } : {}),
-    temperature: opts.temperature ?? 0.2,
-    max_tokens: opts.maxTokens || 1024,
-  });
+  const profile = focusedProfile();
+  const call = (target) =>
+    rpc("llm.oneshot", {
+      instructions,
+      input,
+      ...target,
+      // With no chat to lend a model, run on the plugin's auxiliary task (reasoning off).
+      task: AUX_TASK,
+      temperature: opts.temperature ?? 0.2,
+      max_tokens: opts.maxTokens || 1024,
+    });
+  const scope = profile ? { profile } : {};
+  let res;
+  try {
+    res = await call(chat ? { session_id: chat } : scope);
+  } catch (error) {
+    // A chat the gateway no longer knows: retry once without it.
+    if (!chat) throw error;
+    res = await call(scope);
+  }
   return stripQuotes(res && typeof res.text === "string" ? res.text : "");
 }
 
@@ -287,10 +356,12 @@ const STAGE_TOAST = {
 async function enhanceOnce(input, signal, stage) {
   const hint = STAGE_HINT[stage] || STAGE_HINT_CLARIFY;
   if (signal?.aborted) throw new DOMException("aborted", "AbortError");
-  const text = await oneshot(
-    SYSTEM + "\n\n" + hint,
-    USER_WRAP.replace("{input}", input)
-  );
+  // Stage 1 speaks in the saved voice. Stages 2 and 3 keep their own shape.
+  const style = stage === 1 ? voiceText(await readVoice()) : null;
+  if (signal?.aborted) throw new DOMException("aborted", "AbortError");
+  const text = style
+    ? await oneshot(PROMPTS.base.replace("{voice}", () => style), "REQUEST:\n" + input, { maxTokens: 1200 })
+    : await oneshot(SYSTEM + "\n\n" + hint, USER_WRAP.replace("{input}", input));
   if (signal?.aborted) throw new DOMException("aborted", "AbortError");
   if (!text) throw new Error("the model returned nothing");
   return text;
@@ -530,7 +601,7 @@ function EnhanceButton() {
         return "Stage 3: convert to phased plan";
       return "Stage 3: deepen the phased plan";
     }
-    return "Enhance prompt (clarify — Stage 1). Runs on the " + modelLabel + ".";
+    return "Enhance prompt (Stage 1, in the voice set in Settings). Runs on the " + modelLabel + ".";
   })();
 
   return jsxs("div", {
@@ -633,6 +704,9 @@ function clickSparkle() {
   });
 }
 
+// For tests/desktop.test.mjs. Desktop only reads the default export.
+export const internals = { enhanceOnce, readVoice, voiceText, clearVoices: () => voiceByProfile.clear() };
+
 /* ─── Plugin entry point ───────────────────────────────────────────────── */
 
 export default {
@@ -643,6 +717,10 @@ export default {
   defaultEnabled: true,
 
   register(ctx) {
+    // A save in Settings applies to the next click.
+    ctx.onEvent?.("plugin." + PLUGIN_ID + ".settings.changed", () => voiceByProfile.clear());
+    ctx.onDispose?.(() => voiceByProfile.clear());
+
     ctx.register({
       id: "star",
       area: COMPOSER_AREAS.actions,
@@ -658,6 +736,17 @@ export default {
         label: "Enhance prompt",
         keywords: ["enhance", "prompt", "sparkle", "rewrite", "star"],
         run: clickSparkle,
+      },
+    });
+
+    ctx.register({
+      id: "palette-voice",
+      area: PALETTE_AREA,
+      data: {
+        id: "enhance-prompt.voice",
+        label: "Enhance prompt: choose voice",
+        keywords: ["enhance", "prompt", "voice", "tone", "style", "settings"],
+        run: () => host.navigate(pluginSettingsHref(PLUGIN_ID)),
       },
     });
 

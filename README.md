@@ -38,6 +38,46 @@ Higher-quality MP4: [assets/demo-enhance-prompt.mp4](assets/demo-enhance-prompt.
 
 ---
 
+## Pick a voice
+
+Open Settings > Plugins > enhance-prompt and choose a **Voice**, or use the command palette entry **Enhance prompt: choose voice**. The voice shapes the first click and `/enhance`; later clicks still deepen into a task list and a phased plan. A save applies to the next click with no restart, and each profile keeps its own choice.
+
+| Voice | What the first click gives you |
+|---|---|
+| `brief` (default) | The goal line and numbered brief described above |
+| `structured` | Goal, Context, Steps, Constraints and Done when headings |
+| `concise` | One short, direct paragraph |
+| `detailed` | A full brief with requirements and edge cases |
+| `questions` | The request, then what the agent should ask you before starting, instead of guessing |
+| `verify` | The request, then the proof the agent must show before calling the work done |
+| `custom` | Your own words from **Custom voice** |
+
+The same request, from real runs on `tencent/hy4`:
+
+**questions**
+
+```text
+Fix the CSV export so it does not drop the last row, and do not change the API.
+
+Before you start, ask me:
+- Which CSV export is meant?
+- Should the existing API behavior stay exactly as it is?
+```
+
+**verify**
+
+```text
+Fix the CSV export so it no longer drops the last row, and do not change the API.
+
+Prove it:
+- Reproduce the missing last row before the fix.
+- Show a test that fails before the change and passes after.
+- Show the CSV export output includes the last row.
+- Show the API remains unchanged.
+```
+
+Every voice keeps the language of your request, your names and details, and any `@file` references or `/commands`, and adds no features you didn't ask for. An empty custom voice falls back to `brief`.
+
 ## Install
 
 ```
@@ -51,9 +91,13 @@ One package covers both halves. The sparkle loads from `desktop/plugin.js` insid
 
 The model of the chat you are in. To use another one for a single draft, switch the chat model before clicking — there is no separate setting to keep in sync.
 
+In a new chat, and for `/enhance` and the `enhance_prompt` tool, it runs on the `enhance_prompt` auxiliary task, which uses your main model with reasoning off, because long reasoning made short rewrites time out on `tencent/hy4`. Change that under `auxiliary.enhance_prompt` in `config.yaml`.
+
 ## Disclosure
 
 Each sparkle click runs **one stateless `llm.oneshot` call** on your gateway, using the current chat's model. It is not an agent turn: no tools run and nothing lands in a session you cannot see, so a draft that reads like a task cannot make it execute anything. The optional score is a second short call. Cancel stops the wait; the in-flight call may still finish. The plugin sends nothing to a third party, does not send the composer message, stores no credentials, has no telemetry and no self-update. Drafts under 8 characters are ignored.
+
+Your voice choice is saved in `config.yaml` under `plugins.entries.enhance-prompt.settings`. With a voice other than `brief`, only your draft and that voice's instructions are sent. Reading the setting is a local call to your own gateway (`plugins.manage list`), cached until you save.
 
 ## License
 

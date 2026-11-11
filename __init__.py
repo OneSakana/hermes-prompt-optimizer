@@ -21,12 +21,15 @@ import json
 import logging
 from typing import Any, Dict
 
-from .prompts import SYSTEM, build_user_message, strip_wrappers, MAX_CHARS
+from .prompts import DEFAULT_VOICE, MAX_CHARS, build_messages, strip_wrappers
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 logger = logging.getLogger(__name__)
 
 TOOL_NAME = "enhance_prompt"
+AUX_TASK = "enhance_prompt"
+TIMEOUT_SECS = 90
+_task: str | None = None  # set in register() when the auxiliary task exists
 TOOL_DESCRIPTION = (
     "Rewrite a user prompt into a clearer, more specific version as a short "
     "goal line followed by a numbered task list (1. 2. 3.). Matches the "
@@ -68,6 +71,17 @@ def _text(result) -> str:
     return str(result)
 
 
+def _saved_voice(ctx) -> tuple[str, str]:
+    """The Voice and Custom voice saved in Settings, read on every call so a change applies at once."""
+    get = getattr(ctx, "get_config", None)
+    if not callable(get):
+        return DEFAULT_VOICE, ""
+    try:
+        return str(get("voice", DEFAULT_VOICE) or DEFAULT_VOICE), str(get("custom_voice", "") or "")
+    except Exception:  # noqa: BLE001 - a settings read must never break a rewrite
+        return DEFAULT_VOICE, ""
+
+
 def _enhance_text(ctx, input_text: str, max_chars: int) -> str:
     if not isinstance(input_text, str) or len(input_text.strip()) < 8:
         raise ValueError("input must be a string of at least 8 characters")
@@ -78,15 +92,15 @@ def _enhance_text(ctx, input_text: str, max_chars: int) -> str:
         max_chars = 0
     max_chars = max(0, min(int(max_chars), 128000))
 
-    user_msg = build_user_message(input_text)
     max_tok = min(16384, max(256, max_chars * 2)) if max_chars else 16384
+    voice, custom = _saved_voice(ctx)
+    extra: Dict[str, Any] = {"task": _task} if _task else {}
     raw = ctx.llm.complete(
-        [
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": user_msg},
-        ],
+        build_messages(input_text, voice, custom),
         temperature=0.2,
         max_tokens=max_tok,
+        timeout=TIMEOUT_SECS,
+        **extra,
     )
     text = strip_wrappers(_text(raw)).strip()
     if not text:
@@ -130,6 +144,24 @@ def _slash_enhance(ctx, args: str = "") -> str:
         return f"Enhance failed: {exc}"
 
 
+def _register_task(ctx) -> str | None:
+    """A rewrite needs no long reasoning, and reasoning models can time out on one, so it runs with reasoning off."""
+    add = getattr(ctx, "register_auxiliary_task", None)
+    if not callable(add):
+        return None
+    try:
+        add(
+            AUX_TASK,
+            display_name="Enhance Prompt",
+            description="Rewrites drafts into clearer prompts. Uses your main model unless you change it.",
+            defaults={"reasoning_effort": "none"},
+        )
+        return AUX_TASK
+    except Exception as exc:  # noqa: BLE001 - older Hermes: use the active model as before
+        logger.debug("enhance-prompt: auxiliary task unavailable: %s", exc)
+        return None
+
+
 def register(ctx) -> None:
     """Wire the tool + slash command into the running Hermes agent.
 
@@ -137,6 +169,8 @@ def register(ctx) -> None:
     handlers as ``handler(raw_args)``, so ctx is bound here rather than
     expected as a leading argument.
     """
+    global _task
+    _task = _register_task(ctx)
     ctx.register_tool(
         name=TOOL_NAME,
         toolset="enhance_prompt",

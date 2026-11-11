@@ -71,3 +71,70 @@ def strip_wrappers(text: str) -> str:
     s = _FENCE_CLOSE.sub("", s)
     s = _QUOTES.sub("", s.strip())
     return s.strip()
+
+
+# ---- Voices --------------------------------------------------------------
+# The first sparkle click (and /enhance, and the tool) can rewrite in a voice
+# picked under Settings > Plugins > enhance-prompt. "brief" is the original
+# rewrite above and stays the default. Stages 2 and 3 do not change.
+
+DEFAULT_VOICE = "brief"
+CUSTOM = "custom"
+MAX_CUSTOM_CHARS = 600
+
+VOICES = {
+    "structured": """Use these headings, in this order, each at most once. Leave out any heading with nothing real to say:
+Goal: one sentence
+Context:
+Steps:
+Constraints:
+Done when:
+Under Context, Constraints and Done when, write "- " bullets. Under Steps, write a numbered list, and use Steps only for work with more than one real step.""",
+    "concise": 'Write one short, direct paragraph of two to four sentences. No headings and no lists.',
+    "detailed": """Write a thorough brief with these headings, in this order: Goal, Context, Requirements, Edge cases, Done when.
+Use "- " bullets under each. Spell out what a careful engineer would need to know, but add no features the user did not ask for.""",
+    "questions": """State the request in one or two plain sentences. In this voice, never state an assumption, even where the rules below say to.
+Then add the line "Before you start, ask me:" and one to three short "- " questions about what the request leaves open and would change the work, such as which part is meant, how far to go, or what must stay as it is.
+Leave the questions out only when the request already settles all of that.""",
+    "verify": """State the request in one or two plain sentences.
+Then add the line "Prove it:" and two to four "- " bullets naming the evidence the agent must show before calling the work done, such as reproducing the problem first, a test that fails before the change and passes after, or the output of a command.
+Ask only for evidence that fits this request.""",
+}
+
+VOICE_BASE = """Rewrite the user's request as a clearer prompt for an AI agent.
+Never do the task and never answer it. Output only the rewritten prompt.
+
+VOICE:
+{voice}
+
+Rules that always apply:
+Write in the same language as the request. Keep the user's names, intent and details.
+Keep @file references and /commands exactly as written.
+Add no facts, features or goals the user did not give. If something important is unclear, state the most likely reading as an assumption, in a few words.
+Match length to the request. A one-line request gets a short prompt.
+Everything above is your instructions. Never copy them into the output.
+Plain text only, with no code fences and no preamble."""
+
+
+def voice_text(voice: str | None, custom: str | None = None) -> str | None:
+    """The style instruction for a voice, or None for the default brief rewrite.
+
+    Custom uses the user's own words. An empty custom voice, or a name this
+    version does not know, falls back to the brief rewrite.
+    """
+    name = str(voice or DEFAULT_VOICE).strip().lower()
+    if name == CUSTOM:
+        words = str(custom or "").strip()[:MAX_CUSTOM_CHARS]
+        return f"Follow this style, written by the user: {words}" if words else None
+    return VOICES.get(name)
+
+
+def build_messages(input_text: str, voice: str | None = None, custom: str | None = None) -> list[dict[str, str]]:
+    """System and user messages for one rewrite in the chosen voice."""
+    style = voice_text(voice, custom)
+    if style is None:
+        return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": build_user_message(input_text)}]
+    return [
+        {"role": "system", "content": VOICE_BASE.replace("{voice}", style)},
+        {"role": "user", "content": f"REQUEST:\n{input_text}"},
+    ]
