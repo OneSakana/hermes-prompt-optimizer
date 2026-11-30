@@ -25,6 +25,13 @@ import {
   Tip,
   cn,
   pluginSettingsHref,
+  ListRow,
+  SegmentedControl,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@hermes/plugin-sdk";
 
 /* ─── Tunables ──────────────────────────────────────────────────────────── */
@@ -198,8 +205,6 @@ const DEFAULTS = {
   template: "minimal",
   mode: "user",
   model_mode: "follow",
-  aux_provider: "",
-  aux_model: "",
 };
 
 async function readSettings() {
@@ -277,25 +282,242 @@ function wireMessageStart(ctx) {
   });
 }
 
-/* ─── 固定模型写入（设置保存后防抖 POST /aux-model） ─────────────────────── */
+/* ─── 设置页（Settings ▸ Plugins ▸ prompt-optimizer） ───────────────────── */
 
-let auxWriteTimer = null;
-let auxWriteDispose = null;
+let pluginCtx = null;
 
-function scheduleAuxModelWrite(ctx, settings) {
-  if (settings.model_mode !== "fixed" || !settings.aux_provider || !settings.aux_model) return;
-  if (auxWriteDispose) auxWriteDispose();
-  auxWriteDispose = ctx.setTimeout(() => {
-    auxWriteDispose = null;
-    ctx
-      .rest("/aux-model", {
-        method: "POST",
-        body: { provider: settings.aux_provider, model: settings.aux_model },
-      })
-      .catch(() => {
-        host.notify({ kind: "error", message: "固定模型写入失败（auxiliary.prompt_optimize）" });
-      });
-  }, 800);
+function SettingsPage() {
+  const ctx = pluginCtx;
+  const [modelMode, setModelMode] = useState(null); // null = 读取中
+  const [modeSaving, setModeSaving] = useState(false);
+  const [providers, setProviders] = useState(null); // null = 加载中
+  const [providersError, setProvidersError] = useState("");
+  const [provider, setProvider] = useState("");
+  const [model, setModel] = useState("");
+  const [aux, setAux] = useState(null); // {provider, model} | "error"
+  const [saving, setSaving] = useState(false);
+  const [preselected, setPreselected] = useState(false);
+
+  const currentModels = (providers || []).find((p) => p.slug === provider)?.models || [];
+  const follow = modelMode !== "fixed";
+
+  const refreshAux = useCallback(async () => {
+    try {
+      const res = unwrap(await ctx.rest("/aux-model"));
+      setAux(
+        res && typeof res === "object"
+          ? { provider: String(res.provider || ""), model: String(res.model || "") }
+          : null
+      );
+    } catch {
+      setAux("error");
+    }
+  }, [ctx]);
+
+  const loadProviders = useCallback(async () => {
+    setProviders(null);
+    setProvidersError("");
+    try {
+      const res = await rpc("model.options", {});
+      setProviders(Array.isArray(res.providers) ? res.providers : []);
+    } catch (err) {
+      setProviders([]);
+      setProvidersError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    readSettings().then((s) => setModelMode(s.model_mode === "fixed" ? "fixed" : "follow"));
+    loadProviders();
+    refreshAux();
+  }, [loadProviders, refreshAux]);
+
+  // 已保存的固定模型仍有效 → 预选对应 provider/model。
+  useEffect(() => {
+    if (preselected || !providers || !aux || aux === "error" || !aux.provider) return;
+    const row = providers.find((p) => p.slug === aux.provider);
+    if (!row) return;
+    setProvider(aux.provider);
+    if (aux.model && (row.models || []).includes(aux.model)) setModel(aux.model);
+    setPreselected(true);
+  }, [providers, aux, preselected]);
+
+  const changeModelMode = useCallback(
+    async (id) => {
+      if (id === modelMode || modeSaving) return;
+      setModelMode(id);
+      setModeSaving(true);
+      try {
+        await rpc("plugins.manage", { action: "settings", key: PLUGIN_ID, values: { model_mode: id } });
+        settingsByProfile.clear();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        host.notify({ kind: "error", message: "保存优化模型模式失败：" + msg });
+        settingsByProfile.clear();
+        readSettings().then((s) => setModelMode(s.model_mode === "fixed" ? "fixed" : "follow"));
+      } finally {
+        setModeSaving(false);
+      }
+    },
+    [modelMode, modeSaving]
+  );
+
+  const saveFixed = useCallback(async () => {
+    if (!provider || !model) return;
+    setSaving(true);
+    try {
+      await ctx.rest("/aux-model", { method: "POST", body: { provider, model } });
+      host.notify({ kind: "info", message: "已保存" });
+      await refreshAux();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      host.notify({ kind: "error", message: "固定模型保存失败：" + msg });
+    } finally {
+      setSaving(false);
+    }
+  }, [ctx, provider, model, refreshAux]);
+
+  const clearFixed = useCallback(async () => {
+    setSaving(true);
+    try {
+      await ctx.rest("/aux-model", { method: "POST", body: { clear: true } });
+      await refreshAux();
+      setModel("");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      host.notify({ kind: "error", message: "清除固定模型失败：" + msg });
+    } finally {
+      setSaving(false);
+    }
+  }, [ctx, refreshAux]);
+
+  const auxLabel = (() => {
+    if (aux === "error") return "状态不可用";
+    if (aux && aux.provider) return aux.provider + " / " + aux.model;
+    return "未设置";
+  })();
+  const hasAux = !!(aux && aux.provider);
+
+  return jsxs("div", {
+    className: "flex flex-col pb-6",
+    children: [
+      jsx(ListRow, {
+        title: "优化模型",
+        description: "跟随会话使用当前会话的模型；固定模型在下方菜单中选择 provider → model。",
+        action: jsx(SegmentedControl, {
+          disabled: modeSaving,
+          onChange: changeModelMode,
+          options: [
+            { id: "follow", label: "跟随会话" },
+            { id: "fixed", label: "固定模型" },
+          ],
+          value: follow ? "follow" : "fixed",
+        }),
+      }),
+      providersError
+        ? jsxs("div", {
+            className: cn(
+              "flex items-center justify-between gap-2 rounded-md border border-(--ui-stroke-secondary)",
+              "px-3 py-2 text-xs text-(--ui-text-tertiary)"
+            ),
+            children: [
+              jsxs("span", { children: ["模型提供方加载失败：", providersError] }),
+              jsx(Button, {
+                "aria-label": "重试加载模型提供方",
+                onClick: loadProviders,
+                size: "xs",
+                type: "button",
+                variant: "ghost",
+                children: "重试",
+              }),
+            ],
+          })
+        : null,
+      jsx(ListRow, {
+        title: "Provider",
+        description:
+          providers && providers.length === 0 && !providersError ? "未发现已配置的模型提供方" : undefined,
+        action: jsxs(Select, {
+          disabled: follow || !providers || providers.length === 0,
+          onValueChange: (v) => {
+            setProvider(v);
+            setModel("");
+          },
+          value: provider,
+          children: [
+            jsx(SelectTrigger, {
+              className: "w-56",
+              children: jsx(SelectValue, { placeholder: "选择提供方" }),
+            }),
+            jsx(SelectContent, {
+              children: (providers || []).map((p) =>
+                jsxs(
+                  SelectItem,
+                  {
+                    value: p.slug,
+                    children: [
+                      p.name || p.slug,
+                      jsx("span", {
+                        className: "ml-2 text-xs text-(--ui-text-quaternary)",
+                        children: p.slug,
+                      }),
+                    ],
+                  },
+                  p.slug
+                )
+              ),
+            }),
+          ],
+        }),
+      }),
+      jsx(ListRow, {
+        title: "Model",
+        action: jsxs(Select, {
+          disabled: follow || !provider || currentModels.length === 0,
+          onValueChange: setModel,
+          value: model,
+          children: [
+            jsx(SelectTrigger, {
+              className: "w-56",
+              children: jsx(SelectValue, { placeholder: provider ? "选择模型" : "先选择提供方" }),
+            }),
+            jsx(SelectContent, {
+              children: currentModels.map((m) => jsx(SelectItem, { value: m, children: m }, m)),
+            }),
+          ],
+        }),
+      }),
+      jsx(ListRow, {
+        title: "当前固定模型",
+        description: auxLabel,
+        action: jsxs("div", {
+          className: "flex items-center gap-2",
+          children: [
+            jsx(Button, {
+              "aria-label": "保存固定模型",
+              disabled: follow || !provider || !model || saving,
+              onClick: saveFixed,
+              size: "xs",
+              type: "button",
+              variant: "outline",
+              children: "保存固定模型",
+            }),
+            hasAux
+              ? jsx(Button, {
+                  "aria-label": "清除固定模型",
+                  disabled: follow || saving,
+                  onClick: clearFixed,
+                  size: "xs",
+                  type: "button",
+                  variant: "ghost",
+                  children: "清除固定",
+                })
+              : null,
+          ],
+        }),
+      }),
+    ],
+  });
 }
 
 /* ─── OptimizeButton（COMPOSER_AREAS.actions） ──────────────────────────── */
@@ -559,14 +781,21 @@ export default {
   defaultEnabled: true,
 
   register(ctx) {
-    // 设置保存后：清缓存；fixed 模式防抖写入 auxiliary.prompt_optimize。
+    pluginCtx = ctx;
+    // 任一写入路径（schema 表单 / 设置页）改了设置 → 立即失效缓存。
     ctx.onEvent?.("plugin." + PLUGIN_ID + ".settings.changed", () => {
       settingsByProfile.clear();
-      readSettings().then((s) => scheduleAuxModelWrite(ctx, s));
     });
     ctx.onDispose?.(() => {
       settingsByProfile.clear();
-      if (auxWriteDispose) auxWriteDispose();
+      pluginCtx = null;
+    });
+
+    // 固定模型级联菜单设置页（provider → model，数据来自 model.options）。
+    ctx.registerSettingsPage?.({
+      id: "settings",
+      title: "提示词优化",
+      render: () => jsx(SettingsPage, {}),
     });
 
     // 该会话发出第一条消息 → 清该会话的优化状态（迭代条随之消失）。

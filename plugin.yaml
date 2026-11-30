@@ -1,5 +1,5 @@
 name: prompt-optimizer
-version: "0.1.0"
+version: "0.2.0"
 description: "输入框旁的优化按钮：把草稿改写成高质量提示词写回输入框，支持撤销与按修改意见迭代，模板与模型可在 Settings ▸ Plugins 配置。"
 author: tuancookiez-hub
 homepage: https://github.com/tuancookiez-hub/hermes-enhance-prompt
@@ -29,14 +29,4 @@ config_schema:
     choices: [follow, fixed]
     default: follow
     label: 优化模型
-    description: "跟随会话模型（follow）或固定模型（fixed）。model_mode=fixed 但下方固定模型未配置（或 auxiliary.prompt_optimize 未配置）时，回落到主模型。"
-  aux_provider:
-    type: str
-    default: ""
-    label: 固定模型 Provider
-    description: "model_mode=fixed 时生效，如 zai。保存设置后写入 auxiliary.prompt_optimize。"
-  aux_model:
-    type: str
-    default: ""
-    label: 固定模型名
-    description: "model_mode=fixed 时生效，如 glm-5.3-flash。"
+    description: "跟随会话模型（follow）或固定模型（fixed）。固定模型在 Settings ▸ Plugins ▸ prompt-optimizer 设置页中用菜单选择 provider→model。model_mode=fixed 但固定模型未配置（或 auxiliary.prompt_optimize 未配置）时，回落到主模型。"
