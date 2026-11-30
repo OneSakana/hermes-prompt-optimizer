@@ -1,8 +1,8 @@
 name: prompt-optimizer
 version: "0.2.0"
 description: "输入框旁的优化按钮：把草稿改写成高质量提示词写回输入框，支持撤销与按修改意见迭代，模板与模型可在 Settings ▸ Plugins 配置。"
-author: tuancookiez-hub
-homepage: https://github.com/tuancookiez-hub/hermes-enhance-prompt
+author: OneSakana
+homepage: https://github.com/OneSakana/hermes-prompt-optimizer
 license: MIT
 requires_hermes: ">=0.23.0"
 api: plugin_api.py
