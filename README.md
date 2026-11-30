@@ -60,7 +60,7 @@ hermes plugins validate . --json      # 官方插件门禁
 ## 🙏 致谢
 
 - 基于 [tuancookiez-hub/hermes-enhance-prompt](https://github.com/tuancookiez-hub/hermes-enhance-prompt)（MIT）改造，保留其上游提交历史。
-- 优化模板结构与设置项组织方式参考 [linshenkx/prompt-optimizer](https://github.com/linshenkx/prompt-optimizer)（AGPL-3.0）与 [OneSakana/dsh-prompt-optimizer](https://github.com/OneSakana/dsh-prompt-optimizer) 的设计思路；本项目元提示词为原创撰写，未复制 AGPL 项目的文本。
+- 优化模板结构与设置项组织方式参考 [linshenkx/prompt-optimizer](https://github.com/linshenkx/prompt-optimizer)（AGPL-3.0）设计思路；本项目元提示词为原创撰写，未复制 AGPL 项目的文本。
 
 ## 📄 许可证
 
