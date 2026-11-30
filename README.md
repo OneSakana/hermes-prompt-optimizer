@@ -1,104 +1,39 @@
-# Hermes Enhance Prompt
+# prompt-optimizer
 
-![Hero banner](assets/hero-banner.png)
+输入框旁的「优化提示词」按钮：把草稿改写成高质量提示词后写回输入框（不发送），支持一键撤销和按修改意见迭代。
 
-Sparkle beside Send on [Hermes Desktop](https://hermes-agent.nousresearch.com). Click it to rewrite the composer draft. It does **not** send the message.
+## 功能
 
-- Messy draft → sparkle → numbered agent brief
-- Score on the button: `40→72` (before → after)
-- Click the discard icon to revert (replaces the draft, does not append)
-- Click while spinning to cancel the wait
-- Cmd/Ctrl+Shift+E → **Enhance prompt**
+- **一键优化**：点击发送键旁的 ✨ 按钮（或 `Ctrl/Cmd+Shift+E`），读取输入框草稿 → 一次无状态模型调用 → 优化后的提示词写回输入框。`@file`、`/command` chips 由应用自动还原。优化进行中再点一次 = 取消等待。
+- **撤销原文**：优化后输入框上方出现迭代条，点「撤销原文」恢复原稿并清空优化状态。
+- **按意见迭代**：在迭代条的「修改意见」框输入修改意见，点「再优化」（或回车），模型只按意见修订当前提示词。迭代中再点「再优化」= 取消等待。
+- **发送后清理**：该会话发出第一条消息后，优化状态自动清除，迭代条消失。
+- **模板与模型可配置**（Settings ▸ Plugins ▸ prompt-optimizer）。
 
-Runs one stateless model call on your **current chat's model**. Same language as the original. Does not invent tech you did not name. Does not answer the question — it expands it.
+## 配置项
 
-## Demo
+| 字段 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `template` | `minimal` / `full` | `minimal` | 精简（目标/关键约束/期望输出/验收标准）或完整（角色/背景/目标/约束/工作流程/输出格式/示例/边界情况）结构 |
+| `mode` | `user` / `system` | `user` | 用户提示词 / 系统提示词。系统模式下按系统提示词的写法优化 |
+| `model_mode` | `follow` / `fixed` | `follow` | 跟随会话模型，或固定模型 |
+| `aux_provider` | str | 空 | `model_mode=fixed` 时生效，如 `zai` |
+| `aux_model` | str | 空 | `model_mode=fixed` 时生效，如 `glm-5.3-flash` |
 
-![Enhance Prompt demo](assets/demo-enhance-prompt.gif)
+## 安装
 
-Messy draft → sparkle → numbered ask. It does not send.
-
-Higher-quality MP4: [assets/demo-enhance-prompt.mp4](assets/demo-enhance-prompt.mp4)
-
----
-
-## What the rewrite looks like
-
-**Short / already-clear input** → tight 1–3 numbered steps.
-
-**Substantive input** → a production-grade brief, only the sections that apply:
-
-1. Goal
-2. Role & context
-3. Scope (IN / OUT)
-4. Requirements (3–7 numbered, each one action)
-5. Deliverable
-6. Quality gates
-7. Anti-patterns
-
----
-
-## Pick a voice
-
-Open Settings > Plugins > enhance-prompt and choose a **Voice**, or use the command palette entry **Enhance prompt: choose voice**. The voice shapes the first click and `/enhance`; later clicks still deepen into a task list and a phased plan. A save applies to the next click with no restart, and each profile keeps its own choice.
-
-| Voice | What the first click gives you |
-|---|---|
-| `brief` (default) | The goal line and numbered brief described above |
-| `structured` | Goal, Context, Steps, Constraints and Done when headings |
-| `concise` | One short, direct paragraph |
-| `detailed` | A full brief with requirements and edge cases |
-| `questions` | The request, then what the agent should ask you before starting, instead of guessing |
-| `verify` | The request, then the proof the agent must show before calling the work done |
-| `custom` | Your own words from **Custom voice** |
-
-The same request, from real runs on `tencent/hy4`:
-
-**questions**
-
-```text
-Fix the CSV export so it does not drop the last row, and do not change the API.
-
-Before you start, ask me:
-- Which CSV export is meant?
-- Should the existing API behavior stay exactly as it is?
-```
-
-**verify**
-
-```text
-Fix the CSV export so it no longer drops the last row, and do not change the API.
-
-Prove it:
-- Reproduce the missing last row before the fix.
-- Show a test that fails before the change and passes after.
-- Show the CSV export output includes the last row.
-- Show the API remains unchanged.
-```
-
-Every voice keeps the language of your request, your names and details, and any `@file` references or `/commands`, and adds no features you didn't ask for. An empty custom voice falls back to `brief`.
-
-## Install
+把本源码目录整体拷贝到 `~/.hermes/plugins/prompt-optimizer/` 即可（该步骤由调度方执行）：
 
 ```
-hermes plugins install tuancookiez-hub/hermes-enhance-prompt
-hermes plugins enable enhance-prompt
+cp -r /home/yy/code/hermes_plugins_development/prompt-optimizer ~/.hermes/plugins/
 ```
 
-One package covers both halves. The sparkle loads from `desktop/plugin.js` inside the install. Reload desktop plugins (Cmd/Ctrl+K → Reload desktop plugins) if the button is missing.
+## 固定模型的配置说明
 
-## Which model it uses
+`model_mode` 设为 `fixed` 并填写 `aux_provider` / `aux_model` 后，保存设置时插件会把模型写入用户配置的 `auxiliary.prompt_optimize`（通过插件后端 `POST /api/plugins/prompt-optimizer/aux-model`，带防抖），后续优化调用即使用该模型，改动立即生效、无需重启。
 
-The model of the chat you are in. To use another one for a single draft, switch the chat model before clicking — there is no separate setting to keep in sync.
+注意：`model_mode=fixed` 但 `auxiliary.prompt_optimize` 未配置时（例如只改了 `model_mode` 没填 provider/model），优化调用会回落到主模型。跟随会话模型（`follow`）不受该配置影响。
 
-In a new chat, and for `/enhance` and the `enhance_prompt` tool, it runs on the `enhance_prompt` auxiliary task, which uses your main model with reasoning off, because long reasoning made short rewrites time out on `tencent/hy4`. Change that under `auxiliary.enhance_prompt` in `config.yaml`.
+## 许可与署名
 
-## Disclosure
-
-Each sparkle click runs **one stateless `llm.oneshot` call** on your gateway, using the current chat's model. It is not an agent turn: no tools run and nothing lands in a session you cannot see, so a draft that reads like a task cannot make it execute anything. The optional score is a second short call. Cancel stops the wait; the in-flight call may still finish. The plugin sends nothing to a third party, does not send the composer message, stores no credentials, has no telemetry and no self-update. Drafts under 8 characters are ignored.
-
-Your voice choice is saved in `config.yaml` under `plugins.entries.enhance-prompt.settings`. With a voice other than `brief`, only your draft and that voice's instructions are sent. Reading the setting is a local call to your own gateway (`plugins.manage list`), cached until you save.
-
-## License
-
-MIT — see `LICENSE`.
+MIT License。基于 tuancookiez-hub 的 [hermes-enhance-prompt](https://github.com/tuancookiez-hub/hermes-enhance-prompt)（MIT）改造，详见 LICENSE。本次改造部分同样以 MIT 发布。

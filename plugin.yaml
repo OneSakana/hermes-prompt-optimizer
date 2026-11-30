@@ -1,25 +1,42 @@
-name: enhance-prompt
-version: "0.8.0"
-description: "Sparkle beside Send that rewrites the composer draft without sending it, in a voice you pick under Settings > Plugins > enhance-prompt. Click again to deepen the brief. Also registers /enhance and the enhance_prompt tool."
+name: prompt-optimizer
+version: "0.1.0"
+description: "输入框旁的优化按钮：把草稿改写成高质量提示词写回输入框，支持撤销与按修改意见迭代，模板与模型可在 Settings ▸ Plugins 配置。"
 author: tuancookiez-hub
 homepage: https://github.com/tuancookiez-hub/hermes-enhance-prompt
 license: MIT
 requires_hermes: ">=0.23.0"
-provides_tools:
-  - enhance_prompt
+api: plugin_api.py
+provides_tools: []
 provides_hooks: []
 provides_middleware: []
 requires_env: []
 capabilities: []
 config_schema:
-  voice:
+  template:
     type: str
-    choices: [brief, structured, concise, detailed, questions, verify, custom]
-    default: brief
-    label: Voice
-    description: "How the first click rewrites. brief: the original goal line and numbered brief. structured: Goal, Context, Steps, Constraints, Done when. concise: one short paragraph. detailed: a full brief with edge cases. questions: the request, then what the agent should ask you before starting. verify: the request, then the proof the agent must show when done. custom: uses Custom voice below. Later clicks still deepen into a task list and a phased plan."
-  custom_voice:
+    choices: [minimal, full]
+    default: minimal
+    label: 模板
+    description: "精简（minimal）：目标/关键约束/期望输出/验收标准的轻量结构。完整（full）：角色/背景/目标/约束/工作流程/输出格式/示例/边界情况的完整结构。"
+  mode:
+    type: str
+    choices: [user, system]
+    default: user
+    label: 模式
+    description: "用户提示词 / 系统提示词。系统提示词模式下按系统提示词的写法优化（角色定义开篇、行为规则组织正文）。"
+  model_mode:
+    type: str
+    choices: [follow, fixed]
+    default: follow
+    label: 优化模型
+    description: "跟随会话模型（follow）或固定模型（fixed）。model_mode=fixed 但下方固定模型未配置（或 auxiliary.prompt_optimize 未配置）时，回落到主模型。"
+  aux_provider:
     type: str
     default: ""
-    label: Custom voice
-    description: "Used when Voice is custom. Describe how rewrites should sound, for example: Write like a product manager briefing an engineer, and end with what done looks like."
+    label: 固定模型 Provider
+    description: "model_mode=fixed 时生效，如 zai。保存设置后写入 auxiliary.prompt_optimize。"
+  aux_model:
+    type: str
+    default: ""
+    label: 固定模型名
+    description: "model_mode=fixed 时生效，如 glm-5.3-flash。"

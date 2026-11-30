@@ -1,185 +1,35 @@
-"""Hermes Enhance Prompt — Desktop UI extension + agent-side tool.
+"""prompt-optimizer — 输入框提示词优化按钮（桌面插件）。
 
-The Desktop chrome (sparkle beside Send) lives in ``desktop/plugin.js`` and is
-loaded as a blob URL by the Hermes Desktop runtime. It is **not** the agent
-plugin API documented at
-``hermes-agent.nousresearch.com/docs/user-guide/features/plugins``; the Desktop
-hot-reload and SDK restrictions are different (see HANDOFF in the
-``hermes-experts-plugin`` for the long form).
+桌面半边（desktop/plugin.js）负责按钮、草稿读写、迭代条和键位。本文件只做
+一件事：注册 auxiliary 任务槽 ``prompt_optimize``。新版 Hermes 构建会拒绝
+``llm.oneshot`` 携带未注册的任务名（``unknown auxiliary task``），所以这个槽
+必须存在；model_mode=fixed 时它也是固定模型的挂载点
+（auxiliary.prompt_optimize.provider / .model，由 dashboard/plugin_api.py 写入）。
 
-This file does the agent-side half: registers a ``/enhance`` slash command and
-a ``enhance_prompt`` tool so the same rewrite logic is callable from the CLI,
-the gateway, MCP hosts, and any other surface that picks up agent plugins.
-
-The Desktop sparkle and the agent tool share the same SYSTEM + USER_WRAP
-templates in ``prompts.py`` so behaviour stays identical.
+元提示词的权威副本在 prompts/*.md；桌面半边无法读磁盘文件，故在
+desktop/plugin.js 内有一份逐字相同的内联副本。
 """
 
 from __future__ import annotations
 
-import json
 import logging
-from typing import Any, Dict
 
-from .prompts import DEFAULT_VOICE, MAX_CHARS, build_messages, strip_wrappers
-
-__version__ = "0.8.0"
 logger = logging.getLogger(__name__)
 
-TOOL_NAME = "enhance_prompt"
-AUX_TASK = "enhance_prompt"
-TIMEOUT_SECS = 90
-_task: str | None = None  # set in register() when the auxiliary task exists
-TOOL_DESCRIPTION = (
-    "Rewrite a user prompt into a clearer, more specific version as a short "
-    "goal line followed by a numbered task list (1. 2. 3.). Matches the "
-    "original language. Does not answer the request."
-)
-
-SCHEMA: Dict[str, Any] = {
-    "name": TOOL_NAME,
-    "description": TOOL_DESCRIPTION,
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "input": {
-                "type": "string",
-                "description": "The original user prompt to enhance.",
-                "minLength": 8,
-            },
-            "max_chars": {
-                "type": "integer",
-                "description": "Soft hint for max_tokens. Use 0 for no cap (recommended).",
-                "minimum": 0,
-                "maximum": 128000,
-                "default": 0,
-            },
-        },
-        "required": ["input"],
-    },
-}
-
-
-def _text(result) -> str:
-    if result is None:
-        return ""
-    text = getattr(result, "text", None)
-    if isinstance(text, str):
-        return text
-    if isinstance(result, str):
-        return result
-    return str(result)
-
-
-def _saved_voice(ctx) -> tuple[str, str]:
-    """The Voice and Custom voice saved in Settings, read on every call so a change applies at once."""
-    get = getattr(ctx, "get_config", None)
-    if not callable(get):
-        return DEFAULT_VOICE, ""
-    try:
-        return str(get("voice", DEFAULT_VOICE) or DEFAULT_VOICE), str(get("custom_voice", "") or "")
-    except Exception:  # noqa: BLE001 - a settings read must never break a rewrite
-        return DEFAULT_VOICE, ""
-
-
-def _enhance_text(ctx, input_text: str, max_chars: int) -> str:
-    if not isinstance(input_text, str) or len(input_text.strip()) < 8:
-        raise ValueError("input must be a string of at least 8 characters")
-
-    # No hard cap on output. max_chars is a soft hint passed to
-    # max_tokens; the user sees the full model response.
-    if not isinstance(max_chars, (int, float)):
-        max_chars = 0
-    max_chars = max(0, min(int(max_chars), 128000))
-
-    max_tok = min(16384, max(256, max_chars * 2)) if max_chars else 16384
-    voice, custom = _saved_voice(ctx)
-    extra: Dict[str, Any] = {"task": _task} if _task else {}
-    raw = ctx.llm.complete(
-        build_messages(input_text, voice, custom),
-        temperature=0.2,
-        max_tokens=max_tok,
-        timeout=TIMEOUT_SECS,
-        **extra,
-    )
-    text = strip_wrappers(_text(raw)).strip()
-    if not text:
-        raise RuntimeError("enhance_prompt: empty response from model")
-    return text
-
-
-def _tool_handler(ctx, params, **_kwargs):
-    input_text = ""
-    max_chars = MAX_CHARS
-    if isinstance(params, dict):
-        input_text = str(params.get("input") or "")
-        raw_chars = params.get("max_chars", MAX_CHARS)
-        if raw_chars is not None:
-            try:
-                max_chars = int(raw_chars)
-            except (TypeError, ValueError):
-                max_chars = MAX_CHARS
-    elif isinstance(params, str):
-        input_text = params
-    if not input_text:
-        return json.dumps({"success": False, "error": "missing 'input'"}, ensure_ascii=False)
-    try:
-        return json.dumps(
-            {"success": True, "enhanced": _enhance_text(ctx, input_text, max_chars)},
-            ensure_ascii=False,
-        )
-    except Exception as exc:  # noqa: BLE001 - surface to the user
-        logger.warning("enhance-prompt: tool call failed: %s", exc)
-        return json.dumps({"success": False, "error": str(exc)}, ensure_ascii=False)
-
-
-def _slash_enhance(ctx, args: str = "") -> str:
-    text = (args or "").strip()
-    if len(text) < 8:
-        return "Usage: /enhance <prompt text (8+ chars)>"
-    try:
-        return _enhance_text(ctx, text, MAX_CHARS)
-    except Exception as exc:  # noqa: BLE001 - surface to the user
-        logger.warning("enhance-prompt: rewrite failed: %s", exc)
-        return f"Enhance failed: {exc}"
-
-
-def _register_task(ctx) -> str | None:
-    """A rewrite needs no long reasoning, and reasoning models can time out on one, so it runs with reasoning off."""
-    add = getattr(ctx, "register_auxiliary_task", None)
-    if not callable(add):
-        return None
-    try:
-        add(
-            AUX_TASK,
-            display_name="Enhance Prompt",
-            description="Rewrites drafts into clearer prompts. Uses your main model unless you change it.",
-            defaults={"reasoning_effort": "none"},
-        )
-        return AUX_TASK
-    except Exception as exc:  # noqa: BLE001 - older Hermes: use the active model as before
-        logger.debug("enhance-prompt: auxiliary task unavailable: %s", exc)
-        return None
+AUX_TASK = "prompt_optimize"
 
 
 def register(ctx) -> None:
-    """Wire the tool + slash command into the running Hermes agent.
-
-    Hermes calls tool handlers as ``handler(args, **kwargs)`` and command
-    handlers as ``handler(raw_args)``, so ctx is bound here rather than
-    expected as a leading argument.
-    """
-    global _task
-    _task = _register_task(ctx)
-    ctx.register_tool(
-        name=TOOL_NAME,
-        toolset="enhance_prompt",
-        schema=SCHEMA,
-        handler=lambda params, **kw: _tool_handler(ctx, params, **kw),
-    )
-    ctx.register_command(
-        name="enhance",
-        description="Rewrite a prompt as a numbered task list. Usage: /enhance <text>",
-        handler=lambda raw: _slash_enhance(ctx, raw),
-        args_hint="<prompt text>",
-    )
+    """注册 auxiliary 任务槽（照 prompt-enhancer 的 prompt_repair 注册模式）。"""
+    add = getattr(ctx, "register_auxiliary_task", None)
+    if not callable(add):
+        logger.debug("prompt-optimizer: register_auxiliary_task unavailable")
+        return
+    try:
+        add(
+            AUX_TASK,
+            display_name="提示词优化",
+            description="把输入框草稿改写成高质量提示词。默认跟随会话模型，可在插件设置里固定模型。",
+        )
+    except Exception as exc:  # noqa: BLE001 - 注册失败不能拖垮插件加载
+        logger.debug("prompt-optimizer: auxiliary task unavailable: %s", exc)
