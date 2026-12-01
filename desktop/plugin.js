@@ -775,7 +775,7 @@ function clickOptimize() {
 
 export default {
   id: "hermes-prompt-optimizer",
-  name: "提示词优化",
+  name: "hermes-prompt-optimizer",
   description:
     "输入框旁的优化按钮：读草稿 → 一次无状态模型调用 → 写回草稿。支持撤销原文与按修改意见迭代。默认跟随会话模型，可固定模型。",
   defaultEnabled: true,
@@ -794,7 +794,7 @@ export default {
     // 固定模型级联菜单设置页（provider → model，数据来自 model.options）。
     ctx.registerSettingsPage?.({
       id: "settings",
-      title: "提示词优化",
+      title: "hermes-prompt-optimizer",
       render: () => jsx(SettingsPage, {}),
     });
 
@@ -844,7 +844,7 @@ export default {
       data: {
         id: "hermes-prompt-optimizer.keybind",
         label: "优化提示词",
-        category: "提示词优化",
+        category: "hermes-prompt-optimizer",
         defaults: [KEY],
         run: clickOptimize,
       },
