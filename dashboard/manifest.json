@@ -1,4 +1,4 @@
 {
-  "name": "prompt-optimizer",
+  "name": "hermes-prompt-optimizer",
   "api": "plugin_api.py"
 }

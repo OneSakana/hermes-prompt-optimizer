@@ -1,8 +1,8 @@
-name: prompt-optimizer
+name: hermes-prompt-optimizer
 version: "0.2.0"
 description: "输入框旁的优化按钮：把草稿改写成高质量提示词写回输入框，支持撤销与按修改意见迭代，模板与模型可在 Settings ▸ Plugins 配置。"
 author: OneSakana
-homepage: https://github.com/OneSakana/hermes-prompt-optimizer
+homepage: https://github.com/OneSakana/hermes-hermes-prompt-optimizer
 license: MIT
 requires_hermes: ">=0.23.0"
 api: plugin_api.py
@@ -29,4 +29,4 @@ config_schema:
     choices: [follow, fixed]
     default: follow
     label: 优化模型
-    description: "跟随会话模型（follow）或固定模型（fixed）。固定模型在 Settings ▸ Plugins ▸ prompt-optimizer 设置页中用菜单选择 provider→model。model_mode=fixed 但固定模型未配置（或 auxiliary.prompt_optimize 未配置）时，回落到主模型。"
+    description: "跟随会话模型（follow）或固定模型（fixed）。固定模型在 Settings ▸ Plugins ▸ hermes-prompt-optimizer 设置页中用菜单选择 provider→model。model_mode=fixed 但固定模型未配置（或 auxiliary.prompt_optimize 未配置）时，回落到主模型。"

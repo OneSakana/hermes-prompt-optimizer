@@ -1,4 +1,4 @@
-"""prompt-optimizer — 输入框提示词优化按钮（桌面插件）。
+"""hermes-prompt-optimizer — 输入框提示词优化按钮（桌面插件）。
 
 桌面半边（desktop/plugin.js）负责按钮、草稿读写、迭代条和键位。本文件只做
 一件事：注册 auxiliary 任务槽 ``prompt_optimize``。新版 Hermes 构建会拒绝
@@ -23,7 +23,7 @@ def register(ctx) -> None:
     """注册 auxiliary 任务槽（照 prompt-enhancer 的 prompt_repair 注册模式）。"""
     add = getattr(ctx, "register_auxiliary_task", None)
     if not callable(add):
-        logger.debug("prompt-optimizer: register_auxiliary_task unavailable")
+        logger.debug("hermes-prompt-optimizer: register_auxiliary_task unavailable")
         return
     try:
         add(
@@ -32,4 +32,4 @@ def register(ctx) -> None:
             description="把输入框草稿改写成高质量提示词。默认跟随会话模型，可在插件设置里固定模型。",
         )
     except Exception as exc:  # noqa: BLE001 - 注册失败不能拖垮插件加载
-        logger.debug("prompt-optimizer: auxiliary task unavailable: %s", exc)
+        logger.debug("hermes-prompt-optimizer: auxiliary task unavailable: %s", exc)

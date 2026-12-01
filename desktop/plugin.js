@@ -1,5 +1,5 @@
 /**
- * prompt-optimizer — Desktop plugin
+ * hermes-prompt-optimizer — Desktop plugin
  *
  * 发送键旁的优化按钮（COMPOSER_AREAS.actions）。点击：读草稿（getDraft）
  * → 无状态 llm.oneshot 单次调用 → 写回草稿（setDraft，@file 与 /command
@@ -37,7 +37,7 @@ import {
 /* ─── Tunables ──────────────────────────────────────────────────────────── */
 
 const MIN_LEN = 8;
-const PLUGIN_ID = "prompt-optimizer";
+const PLUGIN_ID = "hermes-prompt-optimizer";
 const AUX_TASK = "prompt_optimize";
 const MAX_TOKENS = 2048; // 默认 1024 会截断中文完整模板
 const TEMPERATURE = 0.3;
@@ -178,7 +178,7 @@ function sid() {
 
 function composerApi() {
   if (!host.composer || typeof host.composer.getDraft !== "function") {
-    throw new Error("请更新 Hermes Desktop — prompt-optimizer 需要草稿 API");
+    throw new Error("请更新 Hermes Desktop — hermes-prompt-optimizer 需要草稿 API");
   }
   return host.composer;
 }
@@ -282,7 +282,7 @@ function wireMessageStart(ctx) {
   });
 }
 
-/* ─── 设置页（Settings ▸ Plugins ▸ prompt-optimizer） ───────────────────── */
+/* ─── 设置页（Settings ▸ Plugins ▸ hermes-prompt-optimizer） ───────────────────── */
 
 let pluginCtx = null;
 
@@ -774,7 +774,7 @@ function clickOptimize() {
 /* ─── Plugin entry point ───────────────────────────────────────────────── */
 
 export default {
-  id: "prompt-optimizer",
+  id: "hermes-prompt-optimizer",
   name: "Prompt Optimizer",
   description:
     "输入框旁的优化按钮：读草稿 → 一次无状态模型调用 → 写回草稿。支持撤销原文与按修改意见迭代。默认跟随会话模型，可固定模型。",
@@ -819,7 +819,7 @@ export default {
       id: "palette",
       area: PALETTE_AREA,
       data: {
-        id: "prompt-optimizer.run",
+        id: "hermes-prompt-optimizer.run",
         label: "优化提示词",
         keywords: ["optimize", "prompt", "优化", "提示词", "sparkle"],
         run: clickOptimize,
@@ -830,7 +830,7 @@ export default {
       id: "palette-settings",
       area: PALETTE_AREA,
       data: {
-        id: "prompt-optimizer.settings",
+        id: "hermes-prompt-optimizer.settings",
         label: "优化提示词：打开设置",
         keywords: ["optimize", "prompt", "settings", "设置", "模板", "模型"],
         run: () => host.navigate(pluginSettingsHref(PLUGIN_ID)),
@@ -842,7 +842,7 @@ export default {
       id: "keybind",
       area: KEYBINDS_AREA,
       data: {
-        id: "prompt-optimizer.keybind",
+        id: "hermes-prompt-optimizer.keybind",
         label: "优化提示词",
         category: "Prompt Optimizer",
         defaults: [KEY],

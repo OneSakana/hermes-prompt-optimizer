@@ -1,4 +1,4 @@
-"""prompt-optimizer 的后端路由（挂载在 /api/plugins/prompt-optimizer/）。
+"""hermes-prompt-optimizer 的后端路由（挂载在 /api/plugins/hermes-prompt-optimizer/）。
 
 唯一职责：固定模型的选择。把用户的固定模型写进 ``auxiliary.prompt_optimize``，
 Hermes 在每次 llm.oneshot 时读取该块，改动立即生效、无需重启网关。
